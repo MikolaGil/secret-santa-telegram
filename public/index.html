@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Тайный Санта</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg1: #0b1a33; --bg2: #16305a;
+    --card: rgba(255,255,255,.08); --card-border: rgba(255,255,255,.12);
+    --text: #f4f6fb; --muted: rgba(244,246,251,.62);
+    --red: #e63946; --red2: #c1121f; --gold: #f4c95d; --green: #52b788;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    background: radial-gradient(120% 80% at 50% 0%, var(--bg2) 0%, var(--bg1) 60%) fixed, var(--bg1);
+    min-height: 100vh; overflow-x: hidden;
+  }
+  #snow { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+  #snow i {
+    position: absolute; top: -12px; border-radius: 50%; background: #fff; opacity: .7;
+    animation: fall linear infinite;
+  }
+  @keyframes fall { to { transform: translate3d(var(--drift), 110vh, 0); } }
+
+  main { position: relative; z-index: 1; max-width: 480px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { text-align: center; margin: 4px 0 20px; }
+  header .hat { font-size: 52px; line-height: 1; filter: drop-shadow(0 6px 14px rgba(0,0,0,.35)); }
+  header h1 { margin: 8px 0 2px; font-size: 26px; letter-spacing: .2px; }
+  header p { margin: 0; color: var(--muted); font-size: 14px; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--card-border); border-radius: 20px;
+    padding: 18px; margin-bottom: 14px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .card h2 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+  .card p:last-child { margin-bottom: 0; }
+
+  .btn {
+    display: block; width: 100%; border: 0; border-radius: 14px; padding: 15px 18px;
+    font-family: inherit; font-weight: 600; font-size: 17px; line-height: 1.2; color: #fff; cursor: pointer;
+    background: linear-gradient(180deg, var(--red) 0%, var(--red2) 100%);
+    box-shadow: 0 8px 22px rgba(230,57,70,.35), inset 0 1px 0 rgba(255,255,255,.25);
+    transition: transform .12s, opacity .2s;
+  }
+  .btn:active { transform: scale(.97); }
+  .btn[disabled] { opacity: .45; box-shadow: none; cursor: default; }
+  .btn.big { padding: 20px; font-size: 20px; }
+  .btn.ghost { background: transparent; box-shadow: none; border: 1px solid var(--card-border); color: var(--muted); font-weight: 500; font-size: 15px; padding: 12px; }
+  .btn.gold { background: linear-gradient(180deg, #f7d57a, #e0ab2e); color: #3a2600; box-shadow: 0 8px 22px rgba(244,201,93,.3), inset 0 1px 0 rgba(255,255,255,.4); }
+  .btn + .btn { margin-top: 10px; }
+
+  .status { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-weight: 600; }
+  .status .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px rgba(82,183,136,.2); }
+
+  .progress { height: 8px; border-radius: 99px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 10px; }
+  .progress b { display: block; height: 100%; background: linear-gradient(90deg, var(--gold), var(--red)); border-radius: 99px; transition: width .5s; }
+
+  .list-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .list-head h2 { margin: 0; }
+  .list-head span { color: var(--muted); font-size: 14px; }
+  ul.people { list-style: none; margin: 0; padding: 0; }
+  ul.people li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,.06); }
+  ul.people li:first-child { border-top: 0; }
+  .ava {
+    flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+    font-weight: 700; font-size: 15px; color: #fff;
+  }
+  .pname { flex: 1; min-width: 0; }
+  .pname div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pname small { color: var(--muted); }
+  .tag { font-size: 12px; padding: 3px 8px; border-radius: 99px; background: rgba(255,255,255,.08); color: var(--muted); white-space: nowrap; }
+  .tag.ok { background: rgba(82,183,136,.18); color: #8fe0b9; }
+  .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 10px 0; }
+
+  /* результат */
+  .result { text-align: center; padding: 24px 18px; background: linear-gradient(160deg, rgba(230,57,70,.22), rgba(244,201,93,.12)); border-color: rgba(244,201,93,.35); }
+  .result .label { color: var(--muted); font-size: 14px; text-transform: uppercase; letter-spacing: 1.2px; }
+  .result .who { font-size: 30px; font-weight: 800; margin: 8px 0 2px; word-break: break-word; }
+  .result .uname { color: var(--gold); font-size: 16px; }
+  .rules { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 22px 0 16px; }
+  .rule { background: rgba(0,0,0,.22); border-radius: 16px; padding: 16px 10px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .rule small { color: var(--muted); font-size: 12px; }
+  .rule b { font-size: 17px; }
+  .swatch { width: 54px; height: 54px; border-radius: 14px; border: 2px solid rgba(255,255,255,.5); box-shadow: 0 6px 16px rgba(0,0,0,.35); }
+  .letter {
+    width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center;
+    font-size: 32px; font-weight: 800; color: #3a2600; background: linear-gradient(180deg, #f7d57a, #e0ab2e);
+    box-shadow: 0 6px 16px rgba(0,0,0,.35);
+  }
+  .result .note { font-size: 13px; color: var(--muted); margin: 0; }
+  .secret { position: relative; cursor: pointer; }
+  .secret .veil { display: none; }
+  .secret.hidden .inner { filter: blur(14px); pointer-events: none; user-select: none; }
+  .secret.hidden .veil { display: grid; place-items: center; position: absolute; inset: 0; font-weight: 600; text-align: center; padding: 20px; }
+  .reveal { animation: reveal .6s cubic-bezier(.2,1.4,.4,1) both; }
+  @keyframes reveal { from { opacity: 0; transform: scale(.85) rotate(-2deg); } }
+
+  .gift-anim { text-align: center; padding: 40px 0; }
+  .gift-anim span { display: inline-block; font-size: 90px; animation: shake .5s ease-in-out infinite; }
+  .gift-anim p { color: var(--muted); }
+  @keyframes shake { 0%,100% { transform: rotate(0) } 25% { transform: rotate(-12deg) scale(1.05) } 75% { transform: rotate(12deg) scale(1.05) } }
+
+  .loader { text-align: center; padding: 80px 0; color: var(--muted); }
+  .loader span { display: inline-block; font-size: 42px; animation: shake 1s ease-in-out infinite; }
+  .error { text-align: center; }
+  .error .icon { font-size: 44px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 10;
+    background: rgba(20,20,30,.95); color: #fff; padding: 12px 18px; border-radius: 12px; font-size: 14px;
+    max-width: 90vw; box-shadow: 0 10px 30px rgba(0,0,0,.4); animation: reveal .3s both;
+  }
+</style>
+</head>
+<body>
+<div id="snow"></div>
+<main id="app"><div class="loader"><span>🎁</span><p>Загружаем…</p></div></main>
+
+<script>
+(() => {
+  const Tg = window.Telegram && window.Telegram.WebApp;
+  const params = new URLSearchParams(location.search);
+  const initData = Tg && Tg.initData;
+  const dev = !initData && params.get('dev_user') && params.get('game')
+    ? { user: params.get('dev_user'), game: params.get('game') } : null;
+
+  const app = document.getElementById('app');
+  let state = null;
+  let busy = false;
+  let justDrawn = false;
+  let revealed = false;
+
+  // ---------- оформление
+  try {
+    Tg.ready(); Tg.expand();
+    Tg.setHeaderColor('#0b1a33'); Tg.setBackgroundColor('#0b1a33');
+  } catch (e) {}
+
+  (function snow() {
+    const box = document.getElementById('snow');
+    for (let i = 0; i < 45; i++) {
+      const f = document.createElement('i');
+      const size = 2 + Math.random() * 4;
+      f.style.cssText = `left:${Math.random() * 100}%;width:${size}px;height:${size}px;` +
+        `opacity:${.3 + Math.random() * .6};animation-duration:${7 + Math.random() * 10}s;` +
+        `animation-delay:${-Math.random() * 15}s;--drift:${(Math.random() - .5) * 80}px`;
+      box.appendChild(f);
+    }
+  })();
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const AVA = ['#e63946', '#2a9d8f', '#e9c46a', '#f4a261', '#7b4bb7', '#457b9d', '#d62889', '#52b788'];
+  const avaColor = id => AVA[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % AVA.length];
+  const initials = n => n.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+  const plural = (n, one, few, many) => {
+    const m10 = n % 10, m100 = n % 100;
+    return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+  };
+  // «Красный» -> «красного», «Синий» -> «синего»
+  const genitive = w => w.toLowerCase().replace(/(ый|ой)$/, 'ого').replace(/ий$/, 'его');
+  const haptic = type => { try { Tg.HapticFeedback.notificationOccurred(type); } catch (e) {} };
+  const tap = () => { try { Tg.HapticFeedback.impactOccurred('medium'); } catch (e) {} };
+
+  function toast(text) {
+    document.querySelectorAll('.toast').forEach(t => t.remove());
+    const t = document.createElement('div');
+    t.className = 'toast'; t.textContent = text;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 3500);
+  }
+
+  function confirmDialog(text) {
+    return new Promise(resolve => {
+      if (initData && Tg.showConfirm) {
+        try { return Tg.showConfirm(text, resolve); } catch (e) {}
+      }
+      resolve(window.confirm(text));
+    });
+  }
+
+  // ---------- API
+  async function api(action) {
+    const body = initData ? { initData } : { dev };
+    let res, data;
+    try {
+      res = await fetch('/api/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      data = await res.json();
+    } catch (e) {
+      throw new Error('Нет связи с сервером. Проверь интернет и попробуй ещё раз.');
+    }
+    if (!res.ok) { const err = new Error(data.error || 'Что-то пошло не так'); err.status = res.status; throw err; }
+    return data;
+  }
+
+  async function act(action, opts = {}) {
+    if (busy) return;
+    busy = true;
+    try {
+      state = await api(action);
+      render();
+      if (opts.success) haptic('success');
+    } catch (e) {
+      haptic('error');
+      toast(e.message);
+      render();
+    } finally { busy = false; }
+  }
+
+  // ---------- экраны
+  function header() {
+    return `<header><div class="hat">🎅</div><h1>Тайный Санта</h1>
+      <p>${esc(state ? state.chat_title : '')}</p></header>`;
+  }
+
+  function peopleList(showDrawn) {
+    const ps = state.participants;
+    const items = ps.map(p => `
+      <li>
+        <div class="ava" style="background:${avaColor(p.id)}">${esc(initials(p.name))}</div>
+        <div class="pname"><div>${esc(p.name)}${p.is_me ? ' <small>(ты)</small>' : ''}</div>
+          ${p.username ? `<small>@${esc(p.username)}</small>` : ''}</div>
+        ${showDrawn ? (p.drawn ? '<span class="tag ok">🎅 Санта</span>' : '<span class="tag">ждём</span>') : ''}
+      </li>`).join('');
+    return `<div class="card">
+      <div class="list-head"><h2>Участники</h2><span>${ps.length}</span></div>
+      ${ps.length ? `<ul class="people">${items}</ul>` : '<div class="empty">Пока никто не записался — будь первым!</div>'}
+    </div>`;
+  }
+
+  function resultCard(a) {
+    const hidden = !justDrawn && !revealed;
+    return `<div class="card result secret ${hidden ? 'hidden' : ''} ${justDrawn ? 'reveal' : ''}" id="secret">
+      <div class="inner">
+        <div class="label">Ты Тайный Санта для</div>
+        <div class="who">${esc(a.name)}</div>
+        ${a.username ? `<div class="uname">@${esc(a.username)}</div>` : ''}
+        <div class="rules">
+          <div class="rule"><div class="swatch" style="background:${esc(a.color.hex)}"></div>
+            <small>Цвет подарка</small><b>${esc(a.color.name)}</b></div>
+          <div class="rule"><div class="letter">${esc(a.letter)}</div>
+            <small>Подарок на букву</small><b>«${esc(a.letter)}»</b></div>
+        </div>
+        <p class="note">🤫 Никому не говори, кому ты даришь!<br>Подарок должен быть ${esc(genitive(a.color.name))} цвета и начинаться на букву «${esc(a.letter)}».</p>
+      </div>
+      <div class="veil">👀 Нажми, чтобы посмотреть<br>(убедись, что никто не подглядывает)</div>
+    </div>`;
+  }
+
+  function render() {
+    if (!state) return;
+    const s = state;
+    let html = header();
+
+    if (s.status === 'open') {
+      html += `<div class="card">`;
+      if (s.joined) {
+        html += `<div class="status"><span class="dot"></span>Ты записан(а) в игру</div>
+          <p>Ждём остальных. Когда все запишутся, организатор${s.is_organizer ? ' (это ты)' : ` — ${esc(s.organizer_name)} —`} закроет набор, и можно будет стать Сантой.</p>
+          <button class="btn ghost" data-act="leave">Передумал(а), выйти</button>`;
+      } else {
+        html += `<h2>Идёт набор участников</h2>
+          <p>Запишись, чтобы участвовать в обмене подарками.</p>
+          <button class="btn big" data-act="join">🎁 Участвую</button>`;
+      }
+      html += `</div>`;
+
+      if (s.is_organizer) {
+        const n = s.participants.length, ok = n >= s.min_participants;
+        html += `<div class="card"><h2>Ты организатор</h2>
+          <p>${ok ? 'Когда все запишутся — закрывай набор. После этого записаться или выйти будет нельзя.'
+                  : `Нужно минимум ${s.min_participants} участника, сейчас ${n}.`}</p>
+          <button class="btn gold" data-act="lock" ${ok ? '' : 'disabled'}>🔒 Закрыть набор (${n})</button></div>`;
+      }
+      html += peopleList(false);
+    } else {
+      const total = s.participants.length, done = s.drawn_count;
+      if (s.assignment) {
+        html += resultCard(s.assignment);
+      } else if (s.joined) {
+        html += `<div class="card" id="drawCard"><h2>Пора узнать, кому ты даришь!</h2>
+          <p>Тебе выпадет случайный участник, у которого ещё нет Санты, а ещё цвет и буква, с которой должен начинаться подарок.</p>
+          <button class="btn big" data-act="draw">🎅 Стать Сантой</button></div>`;
+      } else {
+        html += `<div class="card"><h2>Набор закрыт</h2><p>Ты не записался(-ась) в эту игру. В следующий раз жми «Участвую», пока идёт набор 🙂</p></div>`;
+      }
+      html += `<div class="card"><div class="list-head"><h2>${done === total ? '🎉 Все Санты определены!' : 'Стали Сантами'}</h2>
+        <span>${done} из ${total}</span></div>
+        <div class="progress"><b style="width:${total ? done / total * 100 : 0}%"></b></div></div>`;
+      html += peopleList(true);
+    }
+
+    app.innerHTML = html;
+    justDrawn = false;
+  }
+
+  app.addEventListener('click', async e => {
+    const secret = e.target.closest('#secret');
+    if (secret && secret.classList.contains('hidden')) {
+      revealed = true; secret.classList.remove('hidden'); tap(); return;
+    }
+    const btn = e.target.closest('[data-act]');
+    if (!btn || btn.disabled || busy) return;
+    const action = btn.dataset.act;
+    tap();
+
+    if (action === 'lock') {
+      const n = state.participants.length;
+      const ok = await confirmDialog(`Закрыть набор? В игре будет ${n} ${plural(n, 'участник', 'участника', 'участников')}, новых добавить будет нельзя.`);
+      if (ok) act('lock', { success: true });
+      return;
+    }
+    if (action === 'draw') {
+      const card = document.getElementById('drawCard');
+      card.outerHTML = `<div class="card gift-anim"><span>🎁</span><p>Тянем бумажку из шапки…</p></div>`;
+      busy = true;
+      try {
+        const [res] = await Promise.all([api('draw'), new Promise(r => setTimeout(r, 1600))]);
+        state = res; justDrawn = true; revealed = true;
+        render(); haptic('success');
+      } catch (err) {
+        haptic('error'); toast(err.message); render();
+      } finally { busy = false; }
+      return;
+    }
+    act(action, { success: action === 'join' });
+  });
+
+  function showError(message) {
+    app.innerHTML = `${header()}<div class="card error"><div class="icon">❄️</div>
+      <h2>Упс</h2><p>${esc(message)}</p>
+      ${initData || dev ? '<button class="btn" id="retry">Попробовать снова</button>' : ''}</div>`;
+    const r = document.getElementById('retry');
+    if (r) r.onclick = load;
+  }
+
+  async function load() {
+    if (!initData && !dev) {
+      showError('Открой это приложение через кнопку «Тайный Санта» в групповом чате Telegram.');
+      return;
+    }
+    try { state = await api('state'); render(); }
+    catch (e) { showError(e.message); }
+  }
+
+  // тихое обновление, чтобы списки были актуальными
+  setInterval(async () => {
+    if (!state || busy || document.hidden) return;
+    try {
+      const fresh = await api('state');
+      if (JSON.stringify(fresh) !== JSON.stringify(state)) { state = fresh; render(); }
+    } catch (e) {}
+  }, 8000);
+
+  load();
+})();
+</script>
+</body>
+</html>
