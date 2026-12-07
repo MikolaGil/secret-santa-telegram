@@ -1,0 +1,23 @@
+name = "secret-santa"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+# Страница мини-приложения
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Хранилище игр: по одному объекту на чат
+[[durable_objects.bindings]]
+name = "CHATS"
+class_name = "SantaChat"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SantaChat"]
+
+[vars]
+# Short name мини-приложения из @BotFather (/newapp)
+APP_SHORT_NAME = ""
+
+# Токен бота хранится секретом, не здесь:  npx wrangler secret put BOT_TOKEN
