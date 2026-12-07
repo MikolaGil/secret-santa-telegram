@@ -68,11 +68,17 @@ export async function isMember(env, chatId, userId) {
   const key = `${chatId}:${userId}`;
   const hit = memberCache.get(key);
   if (hit && Date.now() - hit.t < 300_000) return hit.ok;
-  let ok = false;
+  let ok;
   try {
     const m = await tg(env, "getChatMember", { chat_id: chatId, user_id: Number(userId) });
     ok = ["creator", "administrator", "member"].includes(m.status) || (m.status === "restricted" && m.is_member);
-  } catch { ok = false; }
+    if (!ok) console.warn(`getChatMember ${chatId}/${userId}: status=${m.status}`);
+  } catch (e) {
+    // Если бот не админ, Telegram часто не отвечает про тех, кто боту ещё не писал.
+    // Тогда пускаем: ссылка с секретным токеном игры есть только у участников чата.
+    console.warn("getChatMember:", e.message);
+    ok = true;
+  }
   memberCache.set(key, { ok, t: Date.now() });
   return ok;
 }
