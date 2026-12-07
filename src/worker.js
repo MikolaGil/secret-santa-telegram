@@ -9,6 +9,19 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), {
 });
 const fail = (status, error) => ({ status, body: { error } });
 
+/** Проверка для логов: все подопечные разные и никто не дарит себе. Сами пары не раскрывает. */
+function checkGame(g) {
+  const santas = Object.keys(g.assignments);
+  const recipients = santas.map((s) => g.assignments[s].recipient_id);
+  const distinct = new Set(recipients).size === recipients.length;
+  const noSelf = santas.every((s) => g.assignments[s].recipient_id !== s);
+  const total = Object.keys(g.participants).length;
+  const ok = distinct && noSelf;
+  return `SANTA CHECK chat=${g.chat_id} «${g.chat_title}»: Сант ${santas.length} из ${total}, ` +
+    `разных подопечных ${new Set(recipients).size}, ` +
+    `${ok ? "✅ все разные, никто не дарит себе" : "❌ ОШИБКА: " + (!distinct ? "есть повторы " : "") + (!noSelf ? "кто-то дарит себе" : "")}`;
+}
+
 const NOT_FOUND = "Игра не найдена. Попроси кого-нибудь написать /santa в чате и открой приложение по новой кнопке.";
 
 /**
@@ -62,7 +75,7 @@ export class SantaChat extends DurableObject {
     const g = this.game;
     if (!g || g.token !== token) return fail(404, NOT_FOUND);
     const uid = String(user.id);
-    let notify = null;
+    let notify = null, check = null;
 
     if (action === "join" && !g.participants[uid]) {
       if (g.status !== "open") return fail(409, "Набор уже закрыт.");
@@ -90,10 +103,11 @@ export class SantaChat extends DurableObject {
       if (!g.assignments[uid]) {
         drawFor(g, uid);
         await this.save();
+        check = checkGame(g);
         if (Object.keys(g.assignments).length === Object.keys(g.participants).length) notify = "done";
       }
     }
-    return { status: 200, body: view(g, uid), notify, game: notify ? g : undefined };
+    return { status: 200, body: view(g, uid), notify, check, game: notify ? g : undefined };
   }
 }
 
@@ -149,6 +163,7 @@ async function handleApi(action, request, env, ctx) {
   }
   if (res.moved) return json({ error: NOT_FOUND }, 404);
 
+  if (res.check) console.log(res.check);
   if (res.notify === "locked") ctx.waitUntil(announce(env, res.game));
   if (res.notify === "done") {
     const n = Object.keys(res.game.participants).length;

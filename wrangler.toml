@@ -16,6 +16,10 @@ class_name = "SantaChat"
 tag = "v1"
 new_sqlite_classes = ["SantaChat"]
 
+# Логи сохраняются в панели Cloudflare (Workers → secret-santa → Logs), хранятся 3 дня
+[observability]
+enabled = true
+
 [vars]
 # Short name мини-приложения из @BotFather (/newapp)
 APP_SHORT_NAME = ""
