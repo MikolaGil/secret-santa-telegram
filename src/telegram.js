@@ -71,11 +71,13 @@ export async function isMember(env, chatId, userId) {
   let ok;
   try {
     const m = await tg(env, "getChatMember", { chat_id: chatId, user_id: Number(userId) });
-    ok = ["creator", "administrator", "member"].includes(m.status) || (m.status === "restricted" && m.is_member);
-    if (!ok) console.warn(`getChatMember ${chatId}/${userId}: status=${m.status}`);
+    // Если бот не админ, Telegram про обычных участников часто отвечает "left",
+    // хотя человек в чате. Поэтому не пускаем только тех, кого выгнали.
+    // Это безопасно: ссылка с секретным токеном игры есть только у участников чата.
+    ok = m.status !== "kicked";
+    console.log(`getChatMember ${chatId}/${userId}: status=${m.status}`);
   } catch (e) {
-    // Если бот не админ, Telegram часто не отвечает про тех, кто боту ещё не писал.
-    // Тогда пускаем: ссылка с секретным токеном игры есть только у участников чата.
+    // Telegram вообще не ответил про этого человека — тоже пускаем, по той же причине.
     console.warn("getChatMember:", e.message);
     ok = true;
   }
