@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { COLORS, LETTERS, drawFor, parseStartParam, startParam } from "../src/logic.js";
+import { COLORS, LETTERS, NUMBER_MAX, allDrawn, computeFinal, drawFor, ensureNumbers, parseStartParam, startParam } from "../src/logic.js";
 import { validateInitData } from "../src/telegram.js";
 
 function simulate(n) {
@@ -23,12 +23,31 @@ test("жеребьёвка: никто не дарит себе, у каждог
   }
 });
 
-test("цвета и буквы не повторяются, пока не кончатся", () => {
-  const g = simulate(13);
-  const a = Object.values(g.assignments);
-  assert.equal(new Set(a.map((x) => x.color.name)).size, COLORS.length);
-  assert.equal(new Set(a.map((x) => x.letter)).size, 13);
-  assert.ok(a.every((x) => LETTERS.includes(x.letter)));
+test("у каждого Санты число 1..100, итог считается из суммы", () => {
+  const g = simulate(7);
+  const nums = Object.values(g.assignments).map((a) => a.number);
+  assert.ok(nums.every((n) => Number.isInteger(n) && n >= 1 && n <= NUMBER_MAX));
+  assert.ok(allDrawn(g));
+  const f = computeFinal(g);
+  assert.equal(f.sum, nums.reduce((a, b) => a + b, 0));
+  assert.equal(f.color, COLORS[f.sum % COLORS.length]);
+  assert.equal(f.letter, LETTERS[f.sum % LETTERS.length]);
+  assert.equal(f.numbers.length, 7);
+});
+
+test("итог: все цвета и буквы достижимы", () => {
+  const colors = new Set(), letters = new Set();
+  for (let i = 0; i < 3000; i++) { const f = computeFinal(simulate(4)); colors.add(f.color.name); letters.add(f.letter); }
+  assert.equal(colors.size, COLORS.length);
+  assert.equal(letters.size, LETTERS.length);
+});
+
+test("старая игра без чисел получает их", () => {
+  const g = simulate(3);
+  for (const a of Object.values(g.assignments)) delete a.number;
+  assert.equal(ensureNumbers(g), true);
+  assert.ok(Object.values(g.assignments).every((a) => Number.isInteger(a.number)));
+  assert.equal(ensureNumbers(g), false);
 });
 
 test("startapp-параметр туда и обратно", () => {

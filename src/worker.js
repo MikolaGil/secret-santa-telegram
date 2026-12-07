@@ -1,6 +1,6 @@
 // Тайный Санта — Cloudflare Worker: бот (вебхук), API мини-приложения и хранилище.
 import { DurableObject } from "cloudflare:workers";
-import { MIN_PARTICIPANTS, displayName, drawFor, newGame, parseStartParam, startParam, view } from "./logic.js";
+import { MIN_PARTICIPANTS, allDrawn, computeFinal, displayName, drawFor, ensureNumbers, newGame, parseStartParam, startParam, view } from "./logic.js";
 import { botUsername, isMember, send, tg, validateInitData, webhookSecret } from "./telegram.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -17,9 +17,10 @@ function checkGame(g) {
   const noSelf = santas.every((s) => g.assignments[s].recipient_id !== s);
   const total = Object.keys(g.participants).length;
   const ok = distinct && noSelf;
+  const fin = g.final ? `; ИТОГ: сумма ${g.final.sum} → ${g.final.color.name}, «${g.final.letter}»` : "";
   return `SANTA CHECK chat=${g.chat_id} «${g.chat_title}»: Сант ${santas.length} из ${total}, ` +
     `разных подопечных ${new Set(recipients).size}, ` +
-    `${ok ? "✅ все разные, никто не дарит себе" : "❌ ОШИБКА: " + (!distinct ? "есть повторы " : "") + (!noSelf ? "кто-то дарит себе" : "")}`;
+    `${ok ? "✅ все разные, никто не дарит себе" : "❌ ОШИБКА: " + (!distinct ? "есть повторы " : "") + (!noSelf ? "кто-то дарит себе" : "")}${fin}`;
 }
 
 const NOT_FOUND = "Игра не найдена. Попроси кого-нибудь написать /santa в чате и открой приложение по новой кнопке.";
@@ -77,6 +78,11 @@ export class SantaChat extends DurableObject {
     const uid = String(user.id);
     let notify = null, check = null;
 
+    // Игры, начатые по старым правилам: раздать недостающие числа и подвести итог
+    let changed = ensureNumbers(g);
+    if (allDrawn(g) && !g.final) { g.final = computeFinal(g); notify = "done"; changed = true; }
+    if (changed) await this.save();
+
     if (action === "join" && !g.participants[uid]) {
       if (g.status !== "open") return fail(409, "Набор уже закрыт.");
       if (!(await isMember(this.env, g.chat_id, uid))) return fail(403, "Похоже, тебя нет в этом чате.");
@@ -102,9 +108,9 @@ export class SantaChat extends DurableObject {
       if (!g.participants[uid]) return fail(403, "Ты не записался в эту игру.");
       if (!g.assignments[uid]) {
         drawFor(g, uid);
+        if (allDrawn(g)) { g.final = computeFinal(g); notify = "done"; }
         await this.save();
         check = checkGame(g);
-        if (Object.keys(g.assignments).length === Object.keys(g.participants).length) notify = "done";
       }
     }
     return { status: 200, body: view(g, uid), notify, check, game: notify ? g : undefined };
@@ -131,10 +137,25 @@ async function announce(env, game) {
     button = "🎁 Участвовать";
   } else {
     text = `🎄 <b>Жеребьёвка идёт!</b>\n\nУчастников: <b>${total}</b>, уже стали Сантами: ` +
-      `<b>${Object.keys(game.assignments).length}</b>.\nЖми кнопку, чтобы узнать своего подопечного, цвет и букву подарка.`;
+      `<b>${Object.keys(game.assignments).length}</b>.\n\nЖми кнопку: узнаешь, кому даришь, и получишь своё число 🎲. ` +
+      `Когда Сантами станут все, из чисел сложатся <b>общий цвет и буква</b> подарков для всех.`;
     button = "🎅 Стать Сантой";
   }
   await send(env, game.chat_id, text, [button, await gameLink(env, game)]);
+}
+
+// «Красный» -> «красного», «Синий» -> «синего»
+const genitive = (w) => w.toLowerCase().replace(/(ый|ой)$/, "ого").replace(/ий$/, "его");
+
+async function announceFinal(env, game) {
+  const f = game.final;
+  const n = Object.keys(game.participants).length;
+  const santas = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "Санты" : "Сант";
+  const text = `🎉 <b>Все ${n} ${santas} определены!</b>\n\n` +
+    `🎲 Числа Сант: ${f.numbers.join(" + ")} = <b>${f.sum}</b>\n\n` +
+    `🎨 Цвет: <b>${esc(f.color.name)}</b>\n🔤 Буква: <b>«${esc(f.letter)}»</b>\n\n` +
+    `Все дарят подарки <b>${esc(genitive(f.color.name))} цвета</b> на букву <b>«${esc(f.letter)}»</b> 🎁`;
+  await send(env, game.chat_id, text, ["🎅 Открыть", await gameLink(env, game)]);
 }
 
 // ------------------------------------------------------------------ API
@@ -165,10 +186,7 @@ async function handleApi(action, request, env, ctx) {
 
   if (res.check) console.log(res.check);
   if (res.notify === "locked") ctx.waitUntil(announce(env, res.game));
-  if (res.notify === "done") {
-    const n = Object.keys(res.game.participants).length;
-    ctx.waitUntil(send(env, res.game.chat_id, `🎉 Все ${n} Сант определены! Готовьте подарки 🎁`));
-  }
+  if (res.notify === "done") ctx.waitUntil(announceFinal(env, res.game));
   return json(res.body, res.status);
 }
 
@@ -178,7 +196,8 @@ const HELP = "Привет! Я помогаю провести <b>Тайного
   "1. Добавь меня в групповой чат.\n" +
   "2. Напиши там /santa — появится кнопка для записи.\n" +
   "3. Когда все запишутся, организатор закроет набор в приложении.\n" +
-  "4. Каждый жмёт «Стать Сантой» и получает подопечного, цвет и букву подарка.\n\n" +
+  "4. Каждый жмёт «Стать Сантой»: получает подопечного и случайное число.\n" +
+  "5. Когда Сантами станут все, из суммы чисел получаются общий цвет и буква подарков.\n\n" +
   "/santa_reset — начать игру в чате заново (организатор или админ).";
 
 async function handleMessage(env, msg) {

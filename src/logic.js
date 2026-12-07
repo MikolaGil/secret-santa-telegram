@@ -51,15 +51,14 @@ export function newGame(chatId, chatTitle, organizer) {
   };
 }
 
-/** Случайный вариант из тех, что в этой игре выпадали реже всего. */
-function leastUsed(options, used) {
-  const counts = new Map(options.map((o) => [o, 0]));
-  for (const u of used) if (counts.has(u)) counts.set(u, counts.get(u) + 1);
-  const low = Math.min(...counts.values());
-  return pick(options.filter((o) => counts.get(o) === low));
+export const NUMBER_MAX = 100;
+
+/** Случайное число 1..NUMBER_MAX, которое получает каждый Санта. */
+export function randomNumber() {
+  return 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % NUMBER_MAX);
 }
 
-/** Назначает участнику uid подопечного, цвет и букву. */
+/** Назначает участнику uid подопечного и его личное число. */
 export function drawFor(game, uid) {
   if (game.assignments[uid]) return game.assignments[uid];
 
@@ -73,26 +72,48 @@ export function drawFor(game, uid) {
   if (santasAfterMe.length === 1 && pool.includes(santasAfterMe[0])) pool = santasAfterMe;
   if (!pool.length) throw new Error("Нет доступных подопечных"); // при правиле выше недостижимо
 
-  const prev = Object.values(game.assignments);
-  const colorName = leastUsed(COLORS.map((c) => c.name), prev.map((a) => a.color.name));
-  const assignment = {
-    recipient_id: pick(pool),
-    color: COLORS.find((c) => c.name === colorName),
-    letter: leastUsed(LETTERS, prev.map((a) => a.letter)),
-    at: Date.now(),
-  };
+  const assignment = { recipient_id: pick(pool), number: randomNumber(), at: Date.now() };
   game.assignments[uid] = assignment;
   return assignment;
 }
 
-/** То, что видит в приложении пользователь uid. Чужие назначения не раскрываются. */
+/** Игры, начатые до появления чисел: выдаём число тем, у кого его нет. -> были ли изменения */
+export function ensureNumbers(game) {
+  let changed = false;
+  for (const a of Object.values(game.assignments)) {
+    if (!Number.isInteger(a.number)) { a.number = randomNumber(); changed = true; }
+  }
+  return changed;
+}
+
+export const allDrawn = (game) =>
+  Object.keys(game.participants).length > 0 &&
+  Object.keys(game.assignments).length === Object.keys(game.participants).length;
+
+/**
+ * Общий цвет и буква из суммы чисел всех Сант (по порядку записи в игру):
+ * цвет — остаток от деления суммы на число цветов, буква — на число букв.
+ */
+export function computeFinal(game) {
+  const order = Object.values(game.participants).sort((a, b) => a.joined_at - b.joined_at);
+  const numbers = order.map((p) => game.assignments[p.id].number);
+  const sum = numbers.reduce((a, b) => a + b, 0);
+  return {
+    numbers, sum,
+    color: COLORS[sum % COLORS.length], color_no: (sum % COLORS.length) + 1,
+    letter: LETTERS[sum % LETTERS.length], letter_no: (sum % LETTERS.length) + 1,
+    at: Date.now(),
+  };
+}
+
+/** То, что видит в приложении пользователь uid. Чужие подопечные не раскрываются, числа — видны всем. */
 export function view(game, uid) {
   const people = Object.values(game.participants).sort((a, b) => a.joined_at - b.joined_at);
   const mine = game.assignments[uid];
   let assignment = null;
   if (mine) {
     const r = game.participants[mine.recipient_id] || {};
-    assignment = { name: r.name ?? "?", username: r.username ?? null, color: mine.color, letter: mine.letter };
+    assignment = { name: r.name ?? "?", username: r.username ?? null, number: mine.number };
   }
   return {
     chat_title: game.chat_title,
@@ -104,9 +125,13 @@ export function view(game, uid) {
     participants: people.map((p) => ({
       id: p.id, name: p.name, username: p.username ?? null,
       is_me: p.id === uid, drawn: p.id in game.assignments,
+      number: game.assignments[p.id]?.number ?? null,
     })),
     drawn_count: Object.keys(game.assignments).length,
     assignment,
+    final: game.final ?? null,
+    colors_count: COLORS.length,
+    letters_count: LETTERS.length,
   };
 }
 

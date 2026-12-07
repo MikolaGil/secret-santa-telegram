@@ -94,6 +94,12 @@
     box-shadow: 0 6px 16px rgba(0,0,0,.35);
   }
   .result .note { font-size: 13px; color: var(--muted); margin: 0; }
+  .letter.num { font-size: 26px; }
+  .letter.wait { background: rgba(255,255,255,.1); font-size: 26px; }
+  .result.final { background: linear-gradient(160deg, rgba(82,183,136,.22), rgba(244,201,93,.14)); border-color: rgba(143,224,185,.4); }
+  .result.final .rules { margin-top: 14px; }
+  .result.final .note { color: var(--text); font-size: 15px; font-weight: 600; }
+  .result .math { font-size: 12px; color: var(--muted); margin: 10px 0 0; word-break: break-word; }
   .secret { position: relative; cursor: pointer; }
   .secret .veil { display: none; }
   .secret.hidden .inner { filter: blur(14px); pointer-events: none; user-select: none; }
@@ -226,7 +232,7 @@
         <div class="ava" style="background:${avaColor(p.id)}">${esc(initials(p.name))}</div>
         <div class="pname"><div>${esc(p.name)}${p.is_me ? ' <small>(ты)</small>' : ''}</div>
           ${p.username ? `<small>@${esc(p.username)}</small>` : ''}</div>
-        ${showDrawn ? (p.drawn ? '<span class="tag ok">🎅 Санта</span>' : '<span class="tag">ждём</span>') : ''}
+        ${showDrawn ? (p.drawn ? `<span class="tag ok">🎲 ${esc(p.number ?? '')}</span>` : '<span class="tag">ждём</span>') : ''}
       </li>`).join('');
     return `<div class="card">
       <div class="list-head"><h2>Участники</h2><span>${ps.length}</span></div>
@@ -234,22 +240,44 @@
     </div>`;
   }
 
-  function resultCard(a) {
+  function resultCard(a, s) {
     const hidden = !justDrawn && !revealed;
+    const left = s.participants.length - s.drawn_count;
     return `<div class="card result secret ${hidden ? 'hidden' : ''} ${justDrawn ? 'reveal' : ''}" id="secret">
       <div class="inner">
         <div class="label">Ты Тайный Санта для</div>
         <div class="who">${esc(a.name)}</div>
         ${a.username ? `<div class="uname">@${esc(a.username)}</div>` : ''}
         <div class="rules">
-          <div class="rule"><div class="swatch" style="background:${esc(a.color.hex)}"></div>
-            <small>Цвет подарка</small><b>${esc(a.color.name)}</b></div>
-          <div class="rule"><div class="letter">${esc(a.letter)}</div>
-            <small>Подарок на букву</small><b>«${esc(a.letter)}»</b></div>
+          <div class="rule"><div class="letter num">${esc(a.number)}</div>
+            <small>Твоё число 🎲</small><b>из 100</b></div>
+          ${s.final
+            ? `<div class="rule"><div class="swatch" style="background:${esc(s.final.color.hex)}"></div>
+                 <small>Общий итог</small><b>${esc(s.final.color.name)}, «${esc(s.final.letter)}»</b></div>`
+            : `<div class="rule"><div class="letter wait">⏳</div>
+                 <small>Цвет и буква</small><b>ждём ещё ${left}</b></div>`}
         </div>
-        <p class="note">🤫 Никому не говори, кому ты даришь!<br>Подарок должен быть ${esc(genitive(a.color.name))} цвета и начинаться на букву «${esc(a.letter)}».</p>
+        <p class="note">🤫 Никому не говори, кому ты даришь!<br>${s.final
+          ? 'Цвет и буква общие для всех — смотри итог выше.'
+          : 'Когда Сантами станут все, числа всех участников сложатся — и из суммы получатся общий цвет и буква подарков.'}</p>
       </div>
       <div class="veil">👀 Нажми, чтобы посмотреть<br>(убедись, что никто не подглядывает)</div>
+    </div>`;
+  }
+
+  function finalCard(f, s) {
+    return `<div class="card result final">
+      <div class="label">🎉 Итог для всех</div>
+      <div class="rules">
+        <div class="rule"><div class="swatch" style="background:${esc(f.color.hex)}"></div>
+          <small>Цвет подарка</small><b>${esc(f.color.name)}</b></div>
+        <div class="rule"><div class="letter">${esc(f.letter)}</div>
+          <small>Подарок на букву</small><b>«${esc(f.letter)}»</b></div>
+      </div>
+      <p class="note">Все дарят подарки ${esc(genitive(f.color.name))} цвета на букву «${esc(f.letter)}» 🎁</p>
+      <p class="math">🎲 ${f.numbers.map(esc).join(' + ')} = <b>${esc(f.sum)}</b><br>
+        цвет №${esc(f.color_no)} из ${esc(s.colors_count)}, буква №${esc(f.letter_no)} из ${esc(s.letters_count)}
+        (остатки от деления ${esc(f.sum)} на ${esc(s.colors_count)} и на ${esc(s.letters_count)}, +1)</p>
     </div>`;
   }
 
@@ -281,11 +309,12 @@
       html += peopleList(false);
     } else {
       const total = s.participants.length, done = s.drawn_count;
+      if (s.final) html += finalCard(s.final, s);
       if (s.assignment) {
-        html += resultCard(s.assignment);
+        html += resultCard(s.assignment, s);
       } else if (s.joined) {
         html += `<div class="card" id="drawCard"><h2>Пора узнать, кому ты даришь!</h2>
-          <p>Тебе выпадет случайный участник, у которого ещё нет Санты, а ещё цвет и буква, с которой должен начинаться подарок.</p>
+          <p>Тебе выпадет случайный участник, у которого ещё нет Санты, и случайное число от 1 до 100. Когда Сантами станут все, из суммы чисел получатся общие для всех цвет и буква подарков.</p>
           <button class="btn big" data-act="draw">🎅 Стать Сантой</button></div>`;
       } else {
         html += `<div class="card"><h2>Набор закрыт</h2><p>Ты не записался(-ась) в эту игру. В следующий раз жми «Участвую», пока идёт набор 🙂</p></div>`;
